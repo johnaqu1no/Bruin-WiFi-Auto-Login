@@ -4,7 +4,7 @@
 # VERSION sets the app version (CI passes the tag without the leading v).
 set -euo pipefail
 cd "${0:A:h}"
-VERSION="${VERSION:-1.0.2}"
+VERSION="${VERSION:-1.0.3}"
 APP="build/Bruin WiFi Auto-Login.app"
 DMG="build/Bruin-WiFi-Auto-Login.dmg"
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

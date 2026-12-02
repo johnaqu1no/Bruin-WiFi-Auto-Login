@@ -35,7 +35,7 @@ It reads your login from the Keychain once and keeps it in memory. Up to v1.0.0 
 
 ## Install
 
-1. Download `Bruin-WiFi-Auto-Login.dmg` from the [latest release](https://github.com/johnaqu1no/UCLA-Auto-Login/releases/latest).
+1. Download `Bruin-WiFi-Auto-Login.dmg` from the [latest release](https://github.com/johnaqu1no/Bruin-WiFi-Auto-Login/releases/latest).
 2. Open it and drag **Bruin WiFi Auto-Login** onto the Applications folder.
 3. Open it from Applications and enter your UCLA Logon ID and password.
 
