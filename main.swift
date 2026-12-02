@@ -89,9 +89,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         creds = Keychain.load()
         if creds == nil {
             guard askForCredentials(firstRun: true) else { NSApp.terminate(nil); return }
-            if SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
-            refreshLoginToggle()
         }
+        // Turn "Open at Login" on once per install. The rename from UCLA WiFi Login
+        // left the old login item pointing at an app that's gone.
+        if !UserDefaults.standard.bool(forKey: "loginItemSet") {
+            if SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
+            UserDefaults.standard.set(true, forKey: "loginItemSet")
+        }
+        refreshLoginToggle()
 
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.check() }
         monitor.pathUpdateHandler = { [weak self] path in
@@ -121,27 +126,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshLoginToggle()
     }
 
-    // The white UCLA logo is the icon in every state. A tint marks problems and a
-    // faded logo means offline, standing in for the old per-state WiFi symbols.
-    private lazy var logo: NSImage? = {
-        let img = Bundle.main.image(forResource: "menubar")
-        img?.isTemplate = true
-        img?.accessibilityDescription = "UCLA WiFi"
-        return img
-    }()
-
+    // A WiFi symbol per state, tinted when something needs attention.
     private func setIcon(_ symbol: String, tint: NSColor?) {
         guard let button = statusItem.button else { return }
-        guard let logo else {
-            let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "UCLA WiFi")
-            img?.isTemplate = tint == nil
-            button.image = img
-            button.contentTintColor = tint
-            return
-        }
-        button.image = logo
+        let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "Bruin WiFi Auto-Login")
+        img?.isTemplate = tint == nil
+        button.image = img
         button.contentTintColor = tint
-        button.alphaValue = symbol == "wifi.slash" ? 0.45 : 1
     }
 
     // MARK: Checking
@@ -209,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Shows a bubble under the menu bar icon that closes itself after a few seconds.
     private func showConnectedPopover() {
         guard let button = statusItem.button else { return }
-        let label = NSTextField(labelWithString: "You're now automatically connected to UCLA WiFi!")
+        let label = NSTextField(labelWithString: "You're back on UCLA_WIFI, signed in automatically.")
         label.font = .systemFont(ofSize: 13, weight: .medium)
         let icon = NSImageView(image: NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil) ?? NSImage())
         icon.contentTintColor = .systemGreen
@@ -250,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func askForCredentials(firstRun: Bool) -> Bool {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = firstRun ? "Welcome to UCLA WiFi Login" : "Update Credentials"
+        alert.messageText = firstRun ? "Welcome to Bruin WiFi Auto-Login" : "Update Credentials"
         alert.informativeText = "Enter your UCLA Logon ID. It's stored in your macOS Keychain and used to sign back in to UCLA_WIFI whenever the portal kicks you out."
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: firstRun ? "Quit" : "Cancel")

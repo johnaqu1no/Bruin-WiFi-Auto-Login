@@ -43,5 +43,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/UCLA-WiFi-Login.dmg \
-            --title "UCLA WiFi Login $GITHUB_REF_NAME" --generate-notes
+          gh release create "$GITHUB_REF_NAME" build/Bruin-WiFi-Auto-Login.dmg \
+            --title "Bruin WiFi Auto-Login $GITHUB_REF_NAME" --generate-notes

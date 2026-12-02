@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 // Signs in to the UCLA_WIFI captive portal. Only ever sends the password to a
-// *.ucla.edu host.
+// *.ucla.edu host, over HTTPS whenever the portal answers on it.
 //
 // While macOS thinks the WiFi is stuck behind a portal it keeps it from normal
 // apps: system DNS fails and only its own popup gets through. Scoped mode does
@@ -170,11 +170,15 @@ final class PortalLogin {
             appendLog("portal at \(portalURL.absoluteString) but no password form found; first 500 chars:\n\(page.prefix(500))")
             return false
         }
-        let action = URL(string: form.action.isEmpty ? portalURL.absoluteString : form.action, relativeTo: portalURL)?.absoluteURL ?? portalURL
-        let actionHost = action.host ?? ""
-        guard Self.isUCLA(host) || Self.isUCLA(actionHost) else {
-            appendLog("refusing to send credentials: portal \(host) / action \(actionHost) is not ucla.edu")
+        let formAction = URL(string: form.action.isEmpty ? portalURL.absoluteString : form.action, relativeTo: portalURL)?.absoluteURL ?? portalURL
+        // The password goes where the form sends it, so that's the host that has to be UCLA's.
+        guard Self.isUCLA(formAction.host ?? "") else {
+            appendLog("refusing to send credentials: the login form on \(host) posts to \(formAction.host ?? "nowhere"), not ucla.edu")
             return false
+        }
+        let action = Self.preferHTTPS(formAction, reachable: canReachHTTPS)
+        if action.scheme?.lowercased() != "https" {
+            appendLog("warning: \(formAction.host ?? "") has no HTTPS, so the password goes unencrypted like it would from the macOS popup")
         }
 
         var fields: [(String, String)] = []
@@ -201,14 +205,24 @@ final class PortalLogin {
         if fields.contains(where: { $0.0 == "buttonClicked" }) { set("buttonClicked", "4") }
 
         let encoded = fields.map { Self.formEncode($0.0) + "=" + Self.formEncode($0.1) }.joined(separator: "&")
-        let reply: HTTPResponse
-        if form.method == "post" {
-            reply = try fetch(action, body: Data(encoded.utf8))
-        } else {
-            let sep = action.absoluteString.contains("?") ? "&" : "?"
-            reply = try fetch(URL(string: action.absoluteString + sep + encoded) ?? action)
+        func submit(_ to: URL) throws -> HTTPResponse {
+            if form.method == "post" { return try fetch(to, body: Data(encoded.utf8), secret: true) }
+            let sep = to.absoluteString.contains("?") ? "&" : "?"
+            return try fetch(URL(string: to.absoluteString + sep + encoded) ?? to, secret: true)
         }
-        appendLog("submitted login to \(action.absoluteString) -> HTTP \(reply.status)")
+        var reply: HTTPResponse
+        var sentTo = action
+        do {
+            reply = try submit(action)
+            if action != formAction, reply.status >= 400 { throw PortalError("HTTP \(reply.status)") }
+        } catch where action != formAction {
+            // HTTPS answered the probe but not the login, so fall back to the
+            // address the form gave, which is what the macOS popup would use.
+            appendLog("HTTPS login to \(action.host ?? "") failed (\(error)), retrying over HTTP")
+            sentTo = formAction
+            reply = try submit(formAction)
+        }
+        appendLog("submitted login to \(sentTo.absoluteString) -> HTTP \(reply.status)")
         Thread.sleep(forTimeInterval: 2)
 
         if try findPortal() == nil {
@@ -222,6 +236,30 @@ final class PortalLogin {
         try? "<!-- \(action.absoluteString) fields: \(names) -->\n\(reply.body)"
             .write(toFile: portalDump.replacingOccurrences(of: ".html", with: "-reply.html"), atomically: true, encoding: .utf8)
         return false
+    }
+
+    // Swaps http for https when the same host answers on 443, so a portal that
+    // links its form over plain HTTP still gets the password encrypted.
+    static func preferHTTPS(_ url: URL, reachable: (URL) -> Bool) -> URL {
+        guard url.scheme?.lowercased() == "http", var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return url }
+        parts.scheme = "https"
+        if parts.port == 80 { parts.port = nil }
+        guard let secure = parts.url, reachable(secure) else { return url }
+        return secure
+    }
+
+    // Only counts when the HTTPS address actually serves something, so a dead or
+    // different site on 443 can't take the login away from a working HTTP one.
+    private func canReachHTTPS(_ url: URL) -> Bool {
+        guard let r = try? request(url, body: nil) else { return false }
+        return r.status < 400
+    }
+
+    // Where a redirect may take a request that carries the password: the same
+    // UCLA host, never from HTTPS down to HTTP.
+    static func mayCarrySecret(from: URL, to: URL) -> Bool {
+        guard isUCLA(to.host ?? ""), to.host?.lowercased() == from.host?.lowercased() else { return false }
+        return !(from.scheme?.lowercased() == "https" && to.scheme?.lowercased() != "https")
     }
 
     static func isUCLA(_ host: String) -> Bool {
@@ -336,14 +374,27 @@ final class PortalLogin {
     // MARK: HTTP
 
     // GET, or POST when there's a body. Follows up to 5 redirects unless told not to.
-    func fetch(_ url: URL, body: Data? = nil, follow: Bool = true) throws -> HTTPResponse {
+    // `secret` marks a request carrying the password (in the body or the URL), so
+    // redirects can't hand it to another host or drop it to plain HTTP.
+    func fetch(_ url: URL, body: Data? = nil, follow: Bool = true, secret: Bool = false) throws -> HTTPResponse {
         var url = url
         var body = body
+        var secret = secret
         for _ in 0...5 {
             let r = try request(url, body: body)
             guard follow, [301, 302, 303, 307, 308].contains(r.status), let loc = r.headers["location"],
                   let next = URL(string: loc, relativeTo: url)?.absoluteURL else { return r }
-            if r.status != 307 && r.status != 308 { body = nil }
+            let keepsBody = r.status == 307 || r.status == 308
+            if secret {
+                // A GET login carries the password in its URL; the redirect target drops it.
+                let carries = keepsBody && body != nil
+                if carries && !Self.mayCarrySecret(from: url, to: next) {
+                    appendLog("not following redirect to \(next.host ?? "?") with the password")
+                    return r
+                }
+                if !carries { secret = false }
+            }
+            if !keepsBody { body = nil }
             url = next
         }
         throw PortalError("too many redirects from \(url.absoluteString)")

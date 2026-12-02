@@ -1,21 +1,21 @@
 #!/bin/zsh
-# Builds build/UCLA WiFi Login.app and a disk image to share it,
-# build/UCLA-WiFi-Login.dmg.
+# Builds build/Bruin WiFi Auto-Login.app and a disk image to share it,
+# build/Bruin-WiFi-Auto-Login.dmg.
 # VERSION sets the app version (CI passes the tag without the leading v).
 set -euo pipefail
 cd "${0:A:h}"
-VERSION="${VERSION:-1.0.1}"
-APP="build/UCLA WiFi Login.app"
-DMG="build/UCLA-WiFi-Login.dmg"
+VERSION="${VERSION:-1.0.2}"
+APP="build/Bruin WiFi Auto-Login.app"
+DMG="build/Bruin-WiFi-Auto-Login.dmg"
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # Universal binary so it runs on both Apple Silicon and Intel Macs.
 for arch in arm64 x86_64; do
-  swiftc -O -swift-version 5 -target $arch-apple-macos13 main.swift Portal.swift -o "build/UCLAWiFiLogin-$arch"
+  swiftc -O -swift-version 5 -target $arch-apple-macos13 main.swift Portal.swift -o "build/BruinWiFiAutoLogin-$arch"
 done
-lipo -create build/UCLAWiFiLogin-arm64 build/UCLAWiFiLogin-x86_64 -output "$APP/Contents/MacOS/UCLAWiFiLogin"
-rm build/UCLAWiFiLogin-*
-cp assets/menubar.png assets/menubar@2x.png assets/AppIcon.icns "$APP/Contents/Resources/"
+lipo -create build/BruinWiFiAutoLogin-arm64 build/BruinWiFiAutoLogin-x86_64 -output "$APP/Contents/MacOS/BruinWiFiAutoLogin"
+rm build/BruinWiFiAutoLogin-*
+cp assets/AppIcon.icns "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -23,8 +23,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>gg.lode.ucla</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleName</key><string>UCLA WiFi Login</string>
-  <key>CFBundleExecutable</key><string>UCLAWiFiLogin</string>
+  <key>CFBundleName</key><string>Bruin WiFi Auto-Login</string>
+  <key>CFBundleExecutable</key><string>BruinWiFiAutoLogin</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
@@ -64,7 +64,7 @@ fi
 mkdir -p build/dmg
 cp -R "$APP" build/dmg/
 ln -s /Applications build/dmg/Applications
-hdiutil create -volname "UCLA WiFi Login" -srcfolder build/dmg -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
+hdiutil create -volname "Bruin WiFi Auto-Login" -srcfolder build/dmg -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
 rm -rf build/dmg
 if [[ -n "$IDENTITY" ]]; then
   codesign --force --timestamp -s "$IDENTITY" "$DMG"
