@@ -20,6 +20,8 @@ UCLA WiFi Login sits in your menu bar and checks the connection every 5 seconds 
 
 If UCLA rejects the login twice in a row it stops for 10 minutes, so a wrong password can't get your account locked.
 
+It reads your login from the Keychain once and keeps it in memory. Up to v1.0.0 it read the Keychain on every check, and macOS leaks a little memory on each read, so after a couple of weeks the app could be using several GB. Now it only reads it again after you change your login or UCLA rejects one.
+
 ## Install
 
 1. Download `UCLA-WiFi-Login.dmg` from the [latest release](https://github.com/johnaqu1no/UCLA-Auto-Login/releases/latest).

@@ -77,12 +77,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // wrong password can't get the account locked. "Log In Now" ignores this.
     private var failStreak = 0
     private var pausedUntil = Date.distantPast
+    // Read once and kept. Every Keychain read leaks a little memory inside
+    // Security.framework, and reading it every 5 s grew the app to several GB.
+    // Re-read after a rejected login in case the password was fixed in Keychain Access.
+    private var creds: (user: String, password: String)?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         setIcon("wifi", tint: nil)
         buildMenu()
 
-        if Keychain.load() == nil {
+        creds = Keychain.load()
+        if creds == nil {
             guard askForCredentials(firstRun: true) else { NSApp.terminate(nil); return }
             if SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
             refreshLoginToggle()
@@ -145,7 +150,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func check(manual: Bool = false) {
         DispatchQueue.main.async { [self] in
-            guard !running, manual || Date() >= pausedUntil, let creds = Keychain.load() else { return }
+            if creds == nil { creds = Keychain.load() }
+            guard !running, manual || Date() >= pausedUntil, let creds else { return }
             running = true
             DispatchQueue.global().async { [self] in
                 let code = runScript(user: creds.user, password: creds.password)
@@ -181,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showConnectedPopover()
             closeCaptivePopup()
         case 11:
+            creds = Keychain.load()
             failStreak += 1
             if failStreak >= 2 {
                 pausedUntil = Date().addingTimeInterval(600)
@@ -250,7 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let user = NSTextField(frame: NSRect(x: 0, y: 30, width: 260, height: 24))
         user.placeholderString = "UCLA Logon ID"
-        user.stringValue = Keychain.load()?.user ?? ""
+        user.stringValue = creds?.user ?? ""
         let pass = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         pass.placeholderString = "Password"
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 54))
@@ -263,6 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard alert.runModal() == .alertFirstButtonReturn else { return false }
             let u = user.stringValue.trimmingCharacters(in: .whitespaces)
             if !u.isEmpty, !pass.stringValue.isEmpty, Keychain.save(user: u, password: pass.stringValue) {
+                creds = (u, pass.stringValue)
                 return true
             }
             alert.informativeText = "Both fields are required."
